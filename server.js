@@ -1,55 +1,107 @@
-import "dotenv/config";
-import express from "express";
-import cors from "cors";
-import { MusicAPI } from "@musicapi/sdk";
+
+const express = require("express");
 
 const app = express();
-app.use(cors());
-app.use(express.json({ limit: "100kb" }));
+app.use(express.json());
 
-app.get("/health", (_req, res) => res.json({ ok: true, app: "MiSuToHo" }));
+app.get("/", (req, res) => {
+  res.json({
+    app: "MiSuToHo",
+    status: "Backend is running"
+  });
+});
 
-app.post("/api/generate", async (req, res) => {
+// Generate AI Music
+app.post("/api/music/generate", async (req, res) => {
   try {
-    const { title, lyrics, style, voice, language } = req.body ?? {};
-    if (!process.env.MUSICAPI_KEY) {
-      return res.status(503).json({ error: "Server တွင် MUSICAPI_KEY မထည့်ရသေးပါ။" });
-    }
-    if (typeof lyrics !== "string" || !lyrics.trim()) {
-      return res.status(400).json({ error: "Lyrics ထည့်ပေးပါ။" });
-    }
-    if (lyrics.length > 5000) {
-      return res.status(400).json({ error: "Lyrics သည် စာလုံး ၅,၀၀၀ ထက် မကျော်ရပါ။" });
+    const apiKey = process.env.KIE_API_KEY;
+
+    if (!apiKey) {
+      return res.status(500).json({
+        error: "KIE_API_KEY is missing"
+      });
     }
 
-    const client = new MusicAPI({ apiKey: process.env.MUSICAPI_KEY });
-    const prompt = [
-      `Create a ${style || "Myanmar Pop"} song.`,
-      `Vocal preference: ${voice || "Male"}.`,
-      `Language: ${language || "မြန်မာ"}.`,
-      "Respect the supplied lyrics and preserve their language and wording."
-    ].join(" ");
+    const {
+      prompt,
+      instrumental = false,
+      title = "MiSuToHo Song",
+      style = "Pop",
+      model = "V6"
+    } = req.body;
 
-    const result = await client.sonic.generateAndWait({
-      custom_mode: true,
-      mv: "sonic-v5",
-      title: String(title || "MiSuToHo Song").slice(0, 80),
-      prompt: lyrics.trim(),
-      tags: prompt
-    }, { pollIntervalMs: 5000, timeoutMs: 300000 });
+    if (!prompt && !style) {
+      return res.status(400).json({
+        error: "Prompt or style is required"
+      });
+    }
 
-    const songs = (result?.data || [])
-      .filter(s => s?.audio_url)
-      .map(s => ({ title: s.title || title || "MiSuToHo Song", audio_url: s.audio_url }));
+    const response = await fetch(
+      "https://api.kie.ai/api/v1/jobs/createTask",
+      {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "ai-music-api/generate",
+          input: {
+            custom_mode: true,
+            instrumental,
+            model,
+            title,
+            style,
+            prompt: prompt || ""
+          }
+        })
+      }
+    );
 
-    if (!songs.length) return res.status(502).json({ error: "AI provider က audio URL မပြန်ပေးပါ။" });
-    return res.json({ songs });
-  } catch (err) {
-    console.error("Music generation failed:", err);
-    const message = err?.message || "Unknown provider error";
-    return res.status(502).json({ error: message });
+    const data = await response.json();
+
+    if (!response.ok || data.code !== 200) {
+      return res.status(400).json(data);
+    }
+
+    res.json({
+      success: true,
+      taskId: data.data.taskId
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      error: error.message
+    });
   }
 });
 
-const port = Number(process.env.PORT || 3000);
-app.listen(port, () => console.log(`MiSuToHo backend listening on ${port}`));
+// Check Music Generation Status
+app.get("/api/music/status/:taskId", async (req, res) => {
+  try {
+    const apiKey = process.env.KIE_API_KEY;
+
+    const response = await fetch(
+      `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(req.params.taskId)}`,
+      {
+        headers: {
+          "Authorization": `Bearer ${apiKey}`
+        }
+      }
+    );
+
+    const data = await response.json();
+    res.status(response.ok ? 200 : response.status).json(data);
+
+  } catch (error) {
+    res.status(500).json({
+      error: error.message
+    });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+
+app.listen(PORT, () => {
+  console.log(`MiSuToHo running on port ${PORT}`);
+});
