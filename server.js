@@ -4,7 +4,6 @@ const cors = require("cors");
 
 const app = express();
 
-
 app.use(cors());
 app.use(express.json());
 
@@ -34,9 +33,9 @@ app.post("/api/music/generate", async (req, res) => {
       model = "V6"
     } = req.body;
 
-    if (!prompt && !style) {
+    if (!prompt && !instrumental) {
       return res.status(400).json({
-        error: "Prompt or style is required"
+        error: "Music prompt is required"
       });
     }
 
@@ -62,19 +61,29 @@ app.post("/api/music/generate", async (req, res) => {
       }
     );
 
-    const data = await response.json();
+    const text = await response.text();
+    let data;
+
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return res.status(502).json({
+        error: "Kie AI returned an invalid response",
+        details: text.slice(0, 500)
+      });
+    }
 
     if (!response.ok || data.code !== 200) {
       return res.status(400).json(data);
     }
 
-    res.json({
+    return res.json({
       success: true,
       taskId: data.data.taskId
     });
 
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       error: error.message
     });
   }
@@ -85,6 +94,12 @@ app.get("/api/music/status/:taskId", async (req, res) => {
   try {
     const apiKey = process.env.KIE_API_KEY;
 
+    if (!apiKey) {
+      return res.status(500).json({
+        error: "KIE_API_KEY is missing"
+      });
+    }
+
     const response = await fetch(
       `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(req.params.taskId)}`,
       {
@@ -94,11 +109,20 @@ app.get("/api/music/status/:taskId", async (req, res) => {
       }
     );
 
-    const data = await response.json();
-    res.status(response.ok ? 200 : response.status).json(data);
+    const text = await response.text();
+
+    try {
+      const data = JSON.parse(text);
+      return res.status(response.ok ? 200 : response.status).json(data);
+    } catch {
+      return res.status(502).json({
+        error: "Kie AI returned an invalid response",
+        details: text.slice(0, 500)
+      });
+    }
 
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       error: error.message
     });
   }
