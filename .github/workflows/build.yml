@@ -24,6 +24,32 @@ jobs:
         run: |
           unzip -o MiSuToHo_Android_Project_v2.zip -d project
 
+      - name: Fix JVM Version
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          files = list(Path("project").rglob("app/build.gradle.kts"))
+          if not files:
+              raise SystemExit("app/build.gradle.kts not found")
+          p = files[0]
+          s = p.read_text()
+          if "jvmTarget = \"17\"" not in s:
+              s = s.replace(
+                  "android {",
+                  """android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }""",
+                  1
+              )
+              p.write_text(s)
+          print("Fixed:", p)
+          PY
+
       - name: Install Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -31,9 +57,7 @@ jobs:
 
       - name: Build APK
         run: |
-          cd project
-          find . -name settings.gradle.kts
-          DIR=$(find . -name settings.gradle.kts | head -1 | xargs dirname)
+          DIR=$(find project -name settings.gradle.kts | head -1 | xargs dirname)
           cd "$DIR"
           gradle assembleDebug
 
