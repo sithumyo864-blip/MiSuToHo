@@ -2,37 +2,36 @@
 name: Build MiSuToHo APK
 
 'on':
+  workflow_dispatch:
   push:
     branches: [main]
-  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Unzip project
-        run: unzip -o MiSuToHo_Android_Project_v2.zip -d project
-
-      - name: Find Gradle
+      - name: Extract project
         run: |
-          find project -name gradlew -exec chmod +x {} \;
-          find project -name gradlew
+          unzip -o MiSuToHo_Android_Project_v2.zip -d project
+          find project -maxdepth 4 -name gradlew
 
       - name: Build APK
         run: |
-          cd project
-          DIR=$(find . -name gradlew -printf '%h\n' | head -1)
-          test -n "$DIR"
-          cd "$DIR"
+          GRADLE_FILE=$(find project -name gradlew | head -n 1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: Gradle project not found in ZIP"
+            exit 1
+          fi
+          cd "$(dirname "$GRADLE_FILE")"
+          chmod +x gradlew
           ./gradlew assembleDebug
 
       - name: Upload APK
