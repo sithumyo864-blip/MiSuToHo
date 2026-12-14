@@ -1,1 +1,40 @@
 
+
+name: Build MiSuToHo APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Unzip project
+        run: unzip -o MiSuToHo_Android_Project_v2.zip -d project
+
+      - name: Find Gradle project
+        run: |
+          find project -name gradlew -exec chmod +x {} \;
+          find project -name gradlew
+
+      - name: Build APK
+        run: |
+          cd project
+          DIR=$(find . -name gradlew -printf '%h\n' | head -1)
+          test -n "$DIR"
+          cd "$DIR"
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiSuToHo-APK
+          path: project/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
